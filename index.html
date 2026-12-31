@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Five Parsecs crew and ship generator</title>
+<style>
+:root{--bg:#e9edf0;--card:#fff;--ink:#17222d;--line:#27a9cf;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#121b24;--card:#1b2835;--ink:#e6eef3}}
+body{margin:0 auto;max-width:56rem;padding:1rem;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+h1{border-bottom:6px solid var(--line);font-stretch:expanded;letter-spacing:.03em}
+button,select,input,textarea{font:inherit;padding:.4rem;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+textarea{width:100%;box-sizing:border-box;font-size:14px}
+#out{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:.75rem;margin:1rem 0}
+article label{display:flex;justify-content:space-between;gap:.5rem;margin:.25rem 0}article input:not([type=checkbox]),article select{width:60%;min-width:0;box-sizing:border-box}
+article{background:var(--card);padding:.75rem;border-left:5px solid var(--line)}h2,h3{margin:.2rem 0}
+</style>
+<h1>Crew and ship generator</h1>
+<p><button id="go">Roll a new crew</button> <button id="add">Add my own member</button> <label>Open a saved crew <input type="file" id="open" accept=".json"></label></p>
+<div id="slots"></div><div id="out" aria-live="polite"></div>
+<details><summary>Your rulebook tables</summary>
+<p>Enter rows from your own copy as <code>low-high | name | effects</code> under each heading. Effects: +1 Combat, +1 Savvy, +2 XP, +1D6 Credits, +1 Story, +1 Patron, +1 Rival, +1 Rumor, +1 Gear. For ships: Hull 30, Debt 1D6+20. Weapon and gear rows need only a name.</p>
+<textarea id="tables" rows="14"></textarea>
+<p><label>Load a table file <input type="file" id="file" accept=".txt"></label></p></details>
+<details><summary>Save file for the tracker</summary><p>Copy this into a file ending in .json to keep or share your crew.</p><textarea id="save" rows="10" readonly></textarea></details>
+<script>
+const $=id=>document.getElementById(id), d=n=>1+Math.floor(Math.random()*n), pick=a=>a[d(a.length)-1];
+const KEYS=['background','motivation','class','military','lowtech','gear','gadget','ship'];
+const SPECIES={Human:{Reactions:1,Speed:4,Combat:0,Toughness:3,Savvy:0},'Beta (Feral rules)':{Reactions:1,Speed:4,Combat:0,Toughness:3,Savvy:0},Bot:{Reactions:2,Speed:4,Combat:1,Toughness:4,Savvy:2}};
+const BETAS=['wolf','panther','bear','fox','hawk','boar','otter','ram'];
+const NAMES=['Rook','Sable','Mara','Dex','Juno','Vex','Cato','Nim','Orla','Tamsin','Brick','Ash','Lio','Zeph','Kestrel','Moss'];
+try{$('tables').value=localStorage.getItem('5ph-tables')||''}catch(e){}
+if(!$('tables').value)$('tables').value=KEYS.map(k=>'['+k+']\n').join('\n');
+function store(){try{localStorage.setItem('5ph-tables',$('tables').value)}catch(e){}}
+$('tables').oninput=store;
+$('file').onchange=async e=>{if(e.target.files[0]){$('tables').value=await e.target.files[0].text();store()}};
+['Human','Human','Human','Beta (Feral rules)','Beta (Feral rules)','Bot'].forEach((s,i)=>{const el=document.createElement('select');el.setAttribute('aria-label','Crew member '+(i+1));Object.keys(SPECIES).forEach(k=>el.add(new Option(k,k,false,k===s)));$('slots').append(el,' ')});
+function parse(){const t={};KEYS.forEach(k=>t[k]=[]);let cur;for(const line of $('tables').value.split('\n')){const h=line.match(/^\[(\w+)\]/);if(h){cur=h[1];continue}const m=line.match(/^\s*(\d+)(?:\s*-\s*(\d+))?\s*\|([^|]*)\|?(.*)/);if(m&&t[cur])t[cur].push({lo:+m[1],hi:+(m[2]||m[1]),name:m[3].trim(),fx:m[4].trim()})}return t}
+function roll(t,k){const n=d(100),row=t[k].find(r=>n>=r.lo&&n<=r.hi);return row?{...row}:{name:k+' roll '+n,fx:''}}
+const dice=s=>s.replace(/(\d+)D6/gi,(_,n)=>{let x=0;while(n--)x+=d(6);return x}).split('+').reduce((a,b)=>a+ +b,0);
+function generate(){const t=parse(),crew=[],res={credits:0,story:d(6)+1,patron:0,rival:0,rumor:0,gear:0},names=[...NAMES];
+for(const sel of document.querySelectorAll('#slots select')){const sp=sel.value,m={id:crypto.randomUUID(),name:sp==='Bot'?'K-'+d(9):names.splice(d(names.length)-1,1)[0],species:sp,...SPECIES[sp],Luck:0,XP:0,history:[],equipment:[]};
+if(sp.startsWith('Beta'))m.animal=pick(BETAS);res.credits++;
+if(sp!=='Bot')for(const k of['background','motivation','class']){const r=roll(t,k);m.history.push(r.name);for(const[,v,w]of r.fx.matchAll(/\+(\d*D6|\d+)\s*(\w+)/gi)){const key=w.toLowerCase();if(key==='combat')m.Combat+=dice(v);else if(key==='savvy')m.Savvy+=dice(v);else if(key==='xp')m.XP+=dice(v);else if(key in res)res[key]+=dice(v)}}
+crew.push(m)}
+const leader=crew.find(m=>m.species!=='Bot');if(leader){leader.captain=true;leader.Luck++}
+let i=0;const give=(k,n)=>{while(n--)crew[i++%crew.length].equipment.push(roll(t,k).name)};
+give('military',3);give('lowtech',3);give('gear',1+res.gear);give('gadget',1);
+const s=roll(t,'ship'),h=s.fx.match(/Hull\s*(\d+)/i),debt=s.fx.match(/Debt\s*([\dD6+]+)/i);
+const ship={name:pick(['Long','Second','Last','Lucky'])+' '+pick(['Leash','Chance','Promise','Stray']),type:s.name,hull:h?+h[1]:null,debt:debt?dice(debt[1]):null};
+const save={version:1,crewId:crypto.randomUUID(),playerId:null,campaignId:null,crew,ship,resources:res};
+state=save;render()}
+let state=null;
+const blank=()=>({version:1,crewId:crypto.randomUUID(),playerId:null,campaignId:null,crew:[],ship:{name:'Unnamed ship',type:'',hull:null,debt:null},resources:{credits:0,story:0,patron:0,rival:0,rumor:0,gear:0}});
+function keep(){const s=JSON.stringify(state,null,1);$('save').value=s;try{localStorage.setItem('5ph-crew',s)}catch(e){}}
+function el(tag,text){const e=document.createElement(tag);if(text!=null)e.textContent=text;return e}
+function field(box,label,value,type,change){const l=el('label',label),i=el('input');i.type=type;if(type==='checkbox')i.checked=value;else i.value=value;i.oninput=()=>{change(type==='checkbox'?i.checked:type==='number'?+i.value:i.value);keep()};l.append(i);box.append(l);return i}
+function render(){const {ship:s,resources:r}=state;$('out').replaceChildren();
+const top=el('article');top.append(el('h3',s.name));[s.type,'Hull '+(s.hull??'?')+', debt '+(s.debt??'?'),'Credits '+r.credits+', story points '+r.story,'Patrons '+r.patron+', rivals '+r.rival+', rumors '+r.rumor].forEach(x=>top.append(el('div',x)));$('out').append(top);
+for(const m of state.crew){const a=el('article');field(a,'Name',m.name,'text',v=>m.name=v);
+const l=el('label','Species'),sel=el('select');Object.keys(SPECIES).forEach(k=>sel.add(new Option(k,k,false,k===m.species)));
+sel.onchange=()=>{const o=SPECIES[m.species],n=SPECIES[sel.value];for(const k in n)m[k]+=n[k]-o[k];m.species=sel.value;if(sel.value==='Bot'&&m.captain){m.captain=false;m.Luck--}if(!sel.value.startsWith('Beta'))delete m.animal;keep();render()};l.append(sel);a.append(l);
+if(m.species.startsWith('Beta'))field(a,'Animal',m.animal||'','text',v=>m.animal=v);
+if(m.species!=='Bot'){field(a,'Captain',!!m.captain,'checkbox',on=>{for(const c of state.crew)if(c.captain){c.captain=false;c.Luck--}if(on){m.captain=true;m.Luck++}}).onchange=render}
+for(const k of['Reactions','Speed','Combat','Toughness','Savvy','Luck','XP'])field(a,k,m[k],'number',v=>m[k]=v);
+field(a,'History',m.history.join(', '),'text',v=>m.history=v.split(',').map(x=>x.trim()).filter(Boolean));
+field(a,'Gear',m.equipment.join(', '),'text',v=>m.equipment=v.split(',').map(x=>x.trim()).filter(Boolean));
+const x=el('button','Remove member');x.onclick=()=>{if(x.textContent!=='Tap again to remove'){x.textContent='Tap again to remove';return}state.crew=state.crew.filter(c=>c!==m);keep();render()};a.append(x);$('out').append(a)}
+keep()}
+$('add').onclick=()=>{state??=blank();state.crew.push({id:crypto.randomUUID(),name:'New member',species:'Human',...SPECIES.Human,Luck:0,XP:0,history:[],equipment:[]});render()};
+$('open').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const s=JSON.parse(await f.text());if(!s.ship||!s.resources||!s.crew.every(m=>SPECIES[m.species]))throw 0;state=s;render()}catch(x){alert('That file is not a crew save from this tool.')}e.target.value=''};
+try{const s=localStorage.getItem('5ph-crew');if(s){state=JSON.parse(s);render()}}catch(e){}
+$('go').onclick=generate;
+</script></html>
