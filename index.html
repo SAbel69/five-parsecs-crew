@@ -13,12 +13,14 @@ article{background:var(--card);padding:.75rem;border-left:5px solid var(--line)}
 </style>
 <h1>Crew and ship generator</h1>
 <p><button id="go">Roll a new crew</button> <button id="add">Add my own member</button> <label>Open a saved crew <input type="file" id="open" accept=".json"></label></p>
+<p><button id="pdf">Download PDF</button> <button id="json">Download JSON</button></p>
 <div id="slots"></div><div id="out" aria-live="polite"></div>
 <details><summary>Your rulebook tables</summary>
 <p>Enter rows from your own copy as <code>low-high | name | effects</code> under each heading. Effects: +1 Combat, +1 Savvy, +2 XP, +1D6 Credits, +1 Story, +1 Patron, +1 Rival, +1 Rumor, +1 Gear. For ships: Hull 30, Debt 1D6+20. Weapon and gear rows need only a name.</p>
 <textarea id="tables" rows="14"></textarea>
 <p><label>Load a table file <input type="file" id="file" accept=".txt"></label></p></details>
 <details><summary>Save file for the tracker</summary><p>Copy this into a file ending in .json to keep or share your crew.</p><textarea id="save" rows="10" readonly></textarea></details>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
 <script>
 const $=id=>document.getElementById(id), d=n=>1+Math.floor(Math.random()*n), pick=a=>a[d(a.length)-1];
 const KEYS=['background','motivation','class','military','lowtech','gear','gadget','ship'];
@@ -66,5 +68,16 @@ keep()}
 $('add').onclick=()=>{state??=blank();state.crew.push({id:crypto.randomUUID(),name:'New member',species:'Human',...SPECIES.Human,Luck:0,XP:0,history:[],equipment:[]});render()};
 $('open').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const s=JSON.parse(await f.text());if(!s.ship||!s.resources||!s.crew.every(m=>SPECIES[m.species]))throw 0;state=s;render()}catch(x){alert('That file is not a crew save from this tool.')}e.target.value=''};
 try{const s=localStorage.getItem('5ph-crew');if(s){state=JSON.parse(s);render()}}catch(e){}
+const fileName=ext=>(state.ship.name.replace(/[^\w-]+/g,'-')||'crew')+'.'+ext;
+$('json').onclick=()=>{if(!state){alert('Roll or add a crew first.');return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,1)],{type:'application/json'}));a.download=fileName('json');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('pdf').onclick=()=>{if(!state){alert('Roll or add a crew first.');return}if(!window.jspdf){alert('The PDF library did not load. Check your connection and reload.');return}
+const doc=new jspdf.jsPDF({unit:'pt',format:'letter'});let y=50;const {ship:s,resources:r,crew}=state;
+const write=(text,size=10,bold=false)=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);for(const line of doc.splitTextToSize(text,512)){if(y>745){doc.addPage();y=50}doc.text(line,50,y);y+=size*1.35}};
+write(s.name+': crew roster',18,true);write([s.type,'Hull '+(s.hull??'?'),'Debt '+(s.debt??'?')].filter(Boolean).join(', '));
+write('Credits '+r.credits+', story points '+r.story+', patrons '+r.patron+', rivals '+r.rival+', rumors '+r.rumor);
+for(const m of crew){if(y>660){doc.addPage();y=50}y+=12;write(m.name+(m.captain?' (captain)':''),13,true);write(m.species+(m.animal?', '+m.animal:''));
+write(`Reactions ${m.Reactions}, Speed ${m.Speed}", Combat ${m.Combat}, Toughness ${m.Toughness}, Savvy ${m.Savvy}, Luck ${m.Luck}, XP ${m.XP}`);
+write('History: '+m.history.join(', '));write('Gear: '+m.equipment.join(', '))}
+doc.save(fileName('pdf'))};
 $('go').onclick=generate;
 </script></html>
